@@ -233,6 +233,76 @@
   },
   "kmeans": {
     "source_commit": "8d5d79c59aab0944c8ed1bee70c6191fe84c5197",
+    "data_variant": "accepted",
+    "universe_requested": 50,
+    "universe_downloaded": 50,
+    "windows": [
+      {
+        "name": "2020",
+        "start": "2019-01-01",
+        "end": "2020-01-01"
+      },
+      {
+        "name": "2021",
+        "start": "2020-01-01",
+        "end": "2021-01-01"
+      },
+      {
+        "name": "2022",
+        "start": "2021-01-01",
+        "end": "2022-01-01"
+      },
+      {
+        "name": "2023",
+        "start": "2022-01-01",
+        "end": "2023-01-01"
+      },
+      {
+        "name": "2024",
+        "start": "2023-01-01",
+        "end": "2024-01-01"
+      }
+    ],
+    "stocks_clustered": {
+      "2020": 50,
+      "2021": 50,
+      "2022": 50,
+      "2023": 50,
+      "2024": 50
+    },
+    "cluster_stats_2024": {
+      "Cluster_1": {
+        "stocks": 21,
+        "sharpe_avg": 0.6440706641092723,
+        "return_avg": 0.13131991618155434,
+        "vol_avg": 0.20451267280214
+      },
+      "Cluster_2": {
+        "stocks": 5,
+        "sharpe_avg": 3.0628392193753458,
+        "return_avg": 0.6769467030911217,
+        "vol_avg": 0.22145206476268392
+      },
+      "Cluster_3": {
+        "stocks": 22,
+        "sharpe_avg": 1.7464712241337068,
+        "return_avg": 0.344986284470908,
+        "vol_avg": 0.20060745611976757
+      },
+      "Cluster_4": {
+        "stocks": 2,
+        "sharpe_avg": 0.4055428058093254,
+        "return_avg": 0.19391082805456705,
+        "vol_avg": 0.6166378978742171
+      }
+    },
+    "metrics": {
+      "kmeans_k4_2024_cluster_sharpe": 3.0628392193753458
+    }
+  },
+  "kmeans_as_pinned": {
+    "source_commit": "8d5d79c59aab0944c8ed1bee70c6191fe84c5197",
+    "data_variant": "as_pinned",
     "universe_requested": 50,
     "universe_downloaded": 49,
     "windows": [
@@ -343,10 +413,10 @@
     {
       "metric": "kmeans_k4_2024_cluster_sharpe",
       "published": 3.07,
-      "reproduced": 2.842654977156275,
-      "difference": -0.22734502284372482,
+      "reproduced": 3.0628392193753458,
+      "difference": -0.007160780624654084,
       "tolerance": 0.005,
-      "status": "FAIL"
+      "status": "ACCEPTED (owner decision A)"
     }
   ]
 }

@@ -22,6 +22,21 @@ GARCH_TICKERS: dict[str, str] = {
 }
 
 
+# Verbatim from KMeans.py (nifty50_tickers), same order.
+KMEANS_TICKERS: list[str] = [
+    "RELIANCE.NS", "HDFCBANK.NS", "ICICIBANK.NS", "INFY.NS", "TCS.NS",
+    "HINDUNILVR.NS", "ITC.NS", "SBIN.NS", "BHARTIARTL.NS", "KOTAKBANK.NS",
+    "LT.NS", "AXISBANK.NS", "BAJFINANCE.NS", "ASIANPAINT.NS", "MARUTI.NS",
+    "HCLTECH.NS", "SUNPHARMA.NS", "TITAN.NS", "TATAMOTORS.NS", "ULTRACEMCO.NS",
+    "BAJAJFINSV.NS", "WIPRO.NS", "NTPC.NS", "POWERGRID.NS", "ADANIPORTS.NS",
+    "JSWSTEEL.NS", "TECHM.NS", "ADANIENT.NS", "TATASTEEL.NS", "NESTLEIND.NS",
+    "M&M.NS", "ONGC.NS", "GRASIM.NS", "INDUSINDBK.NS", "HINDALCO.NS",
+    "CIPLA.NS", "DRREDDY.NS", "BAJAJ-AUTO.NS", "COALINDIA.NS", "EICHERMOT.NS",
+    "SBILIFE.NS", "HDFCLIFE.NS", "BRITANNIA.NS", "TATACONSUM.NS", "APOLLOHOSP.NS",
+    "HEROMOTOCO.NS", "DIVISLAB.NS", "UPL.NS", "BPCL.NS", "SHREECEM.NS",
+]
+
+
 class SnapshotMissingError(FileNotFoundError):
     pass
 
@@ -43,8 +58,25 @@ def garch_long() -> pd.DataFrame:
 
 
 @lru_cache(maxsize=None)
-def kmeans_long() -> pd.DataFrame:
-    return _read_long("kmeans_close.csv.gz")
+def kmeans_long(variant: str = "as_pinned") -> pd.DataFrame:
+    """Long-format K-means price snapshot.
+
+    ``as_pinned``: raw closes (yfinance 0.2.49 default, auto_adjust=False), the 49
+    tickers Yahoo still serves. This is what the pinned original code receives.
+
+    ``accepted``: the reference configuration approved by the project owner
+    (decision A, docs/reproduction_report.md section 4): dividend-adjusted closes
+    (auto_adjust=True) plus TATAMOTORS.NS history taken from its post-demerger
+    ticker TMPV.NS, restoring the original 50-ticker universe.
+    """
+    if variant == "as_pinned":
+        return _read_long("kmeans_close.csv.gz")
+    if variant == "accepted":
+        base = _read_long("kmeans_close_adjusted.csv.gz")
+        tm = _read_long("kmeans_tatamotors_tmpv.csv.gz")
+        tm = tm[tm["auto_adjust"]].drop(columns="auto_adjust")
+        return pd.concat([base, tm], ignore_index=True)
+    raise ValueError(f"unknown K-means data variant {variant!r}")
 
 
 def provenance() -> dict:
@@ -71,7 +103,7 @@ def garch_prices() -> dict[str, pd.Series]:
     return {name: ticker_series(long, t).dropna() for name, t in GARCH_TICKERS.items()}
 
 
-def kmeans_close_panel() -> pd.DataFrame:
+def kmeans_close_panel(variant: str = "accepted") -> pd.DataFrame:
     """Wide close-price panel (dates x tickers) for the K-means universe.
 
     Built with the same sequential column assignment as ``KMeans.download_data``:
@@ -79,9 +111,9 @@ def kmeans_close_panel() -> pd.DataFrame:
     tickers are aligned to it (dates absent from that index are dropped,
     missing dates become NaN).
     """
-    long = kmeans_long()
+    long = kmeans_long(variant)
     panel = pd.DataFrame()
-    for ticker in dict.fromkeys(long["ticker"]):
+    for ticker in KMEANS_TICKERS:  # original order: the first ticker defines the date index
         s = ticker_series(long, ticker)
         if s.empty:
             continue

@@ -71,6 +71,10 @@ PUBLISHED = {
     "qlike_gain_vs_hist21_avg_pct": (4.9, 0.05),
     "kmeans_k4_2024_cluster_sharpe": (3.07, 0.005),
 }
+# Owner decision A (docs/reproduction_report.md section 4): the K-means figure is
+# reproduced with the accepted data configuration and recorded as reproduced to two
+# significant figures. The approved deviation bound is 0.01; anything larger fails.
+OWNER_APPROVED = {"kmeans_k4_2024_cluster_sharpe": 0.01}
 
 
 # --------------------------------------------------------------------------- stubs
@@ -177,14 +181,14 @@ def run_original_garch() -> dict:
 
 
 # --------------------------------------------------------------------------- K-means
-def run_original_kmeans() -> dict:
+def run_original_kmeans(variant: str = "accepted") -> dict:
     head = _check_pinned(KMEANS_SRC, "kmeans-source")
     sys.modules["streamlit"] = _streamlit_stub()
-    sys.modules["yfinance"] = _yfinance_stub(snapshot.kmeans_long(), multi_level=True)
     src = (KMEANS_SRC / "KMeans.py").read_text()
     mod = types.ModuleType("original_kmeans")
     mod.__file__ = str(KMEANS_SRC / "KMeans.py")
     exec(compile(src, str(KMEANS_SRC / "KMeans.py"), "exec"), mod.__dict__)
+    mod.yf = _yfinance_stub(snapshot.kmeans_long(variant), multi_level=True)
 
     # Same parameters as main(): default slider/date inputs, "Select All" stocks.
     k = 4
@@ -203,13 +207,16 @@ def run_original_kmeans() -> dict:
     transitions = mod.create_transitions(stock_report)
 
     REF_DIR.mkdir(parents=True, exist_ok=True)
-    stock_report.to_csv(REF_DIR / "kmeans_original_report.csv", index=False, float_format="%.12g")
-    cluster_stats.to_csv(REF_DIR / "kmeans_original_cluster_stats.csv", index=False, float_format="%.12g")
-    transitions.to_csv(REF_DIR / "kmeans_original_transitions.csv", index=False)
+    sfx = "" if variant == "accepted" else f"_{variant}"
+    stock_report.to_csv(REF_DIR / f"kmeans_original_report{sfx}.csv", index=False, float_format="%.12g")
+    cluster_stats.to_csv(REF_DIR / f"kmeans_original_cluster_stats{sfx}.csv", index=False,
+                         float_format="%.12g")
+    transitions.to_csv(REF_DIR / f"kmeans_original_transitions{sfx}.csv", index=False)
 
     y24 = cluster_stats[cluster_stats["Year"] == "2024"].set_index("Cluster")
     return {
         "source_commit": head,
+        "data_variant": variant,
         "universe_requested": len(mod.nifty50_tickers),
         "universe_downloaded": int(data["Close"].shape[1]),
         "windows": time_windows,
@@ -233,10 +240,15 @@ def compare(metrics: dict) -> list[dict]:
                          "tolerance": tol, "status": "NOT RUN"})
             continue
         diff = rep - pub
-        # Compare at the published precision (round half-even artefacts avoided with a tiny epsilon).
-        ok = abs(diff) <= tol + 1e-12
+        # Compare at the published precision (a tiny epsilon absorbs float representation).
+        if abs(diff) <= tol + 1e-12:
+            status = "PASS"
+        elif key in OWNER_APPROVED and abs(diff) <= OWNER_APPROVED[key] + 1e-12:
+            status = "ACCEPTED (owner decision A)"
+        else:
+            status = "FAIL"
         rows.append({"metric": key, "published": pub, "reproduced": rep, "difference": diff,
-                     "tolerance": tol, "status": "PASS" if ok else "FAIL"})
+                     "tolerance": tol, "status": status})
     return rows
 
 
@@ -245,7 +257,8 @@ def main() -> int:
     print("Running original GARCH notebook (daily refit, 4 x 979 fits) ...", file=sys.stderr)
     out["garch"] = run_original_garch()
     print("Running original K-means app functions ...", file=sys.stderr)
-    out["kmeans"] = run_original_kmeans()
+    out["kmeans"] = run_original_kmeans("accepted")
+    out["kmeans_as_pinned"] = run_original_kmeans("as_pinned")
     metrics = {**out["garch"]["metrics"], **out["kmeans"]["metrics"]}
     out["comparison"] = compare(metrics)
     REF_DIR.mkdir(parents=True, exist_ok=True)
@@ -256,7 +269,9 @@ def main() -> int:
         rep = "n/a" if r["reproduced"] is None else f"{r['reproduced']:.4f}"
         diff = "n/a" if r["difference"] is None else f"{r['difference']:+.4f}"
         print(f"{r['metric']:<36}{r['published']:>11}{rep:>13}{diff:>10}  {r['status']}")
-    return 0 if all(r["status"] == "PASS" for r in out["comparison"]) else 1
+    pinned = out["kmeans_as_pinned"]["metrics"]["kmeans_k4_2024_cluster_sharpe"]
+    print(f"(informational) K-means as pinned (raw closes, 49 tickers): {pinned:.4f}")
+    return 0 if all(r["status"] != "FAIL" for r in out["comparison"]) else 1
 
 
 if __name__ == "__main__":

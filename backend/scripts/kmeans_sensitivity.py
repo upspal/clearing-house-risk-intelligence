@@ -54,7 +54,7 @@ def main() -> None:
 
     raw = snapshot.kmeans_long()
     adj = _read(DATA / "kmeans_close_adjusted.csv.gz")
-    tm = _read(DATA / "diagnostics" / "tmpv_as_tatamotors.csv.gz")
+    tm = _read(DATA / "kmeans_tatamotors_tmpv.csv.gz")
     tm_raw = tm[~tm["auto_adjust"]].drop(columns="auto_adjust")
     tm_adj = tm[tm["auto_adjust"]].drop(columns="auto_adjust")
 

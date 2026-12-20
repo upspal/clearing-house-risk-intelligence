@@ -99,6 +99,18 @@ def main() -> int:
     pd.concat(frames, ignore_index=True).to_csv(DATA_DIR / "kmeans_close_adjusted.csv.gz", index=False,
                                                 float_format="%.10g")
 
+    # Tata Motors was demerged/renamed in 2025 and TATAMOTORS.NS is no longer served.
+    # Its pre-2025 history is served under the successor ticker TMPV.NS; it is stored
+    # under the original ticker name for the owner-approved reference configuration.
+    frames = []
+    for adj in (False, True):
+        f = _download("TMPV.NS", KMEANS_START, KMEANS_END, auto_adjust=adj)
+        f["ticker"] = "TATAMOTORS.NS"
+        f["auto_adjust"] = adj
+        frames.append(f)
+    pd.concat(frames, ignore_index=True).to_csv(DATA_DIR / "kmeans_tatamotors_tmpv.csv.gz", index=False,
+                                                float_format="%.10g")
+
     provenance = {
         "source": "Yahoo Finance via yfinance",
         "yfinance_version": yf.__version__,

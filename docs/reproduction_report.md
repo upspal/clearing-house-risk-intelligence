@@ -1,8 +1,10 @@
 # Reproduction report
 
-**Status: 5 of 6 published results reproduce. The K-means Sharpe figure (3.07) does
-NOT reproduce within tolerance. Per the project rules, refactoring is paused until the
-project owner resolves or approves this discrepancy (see §4).**
+**Status: 5 of 6 published results reproduce within published precision. The K-means
+Sharpe figure (3.07) does not reproduce exactly. The closest configuration gives 3.0628.
+On 2026-12-20 the project owner approved option A (§4): the accepted configuration is
+the K-means reference for this project, and the figure is recorded as reproduced to two
+significant figures. Refactoring resumed after that decision.**
 
 Command: `python backend/tests/reproduce.py` (about 40 s; daily GARCH refit, 4 × 979 fits).
 Machine-readable output: `backend/data/reference/reproduction_results.json`.
@@ -37,7 +39,8 @@ Machine-readable output: `backend/data/reference/reproduction_results.json`.
 | 3a | GARCH-t passes Kupiec and Christoffersen (99%) | 4 / 4 | 4 / 4 | 0 | exact | **PASS** |
 | 3b | EWMA-normal passes Kupiec and Christoffersen (99%) | 1 / 4 | 1 / 4 | 0 | exact | **PASS** |
 | 4 | QLIKE forecast-loss reduction vs 21-day historical vol | 4.9% | 4.9150% | +0.015 pp | ±0.05 | **PASS** |
-| 5 | K-means k = 4, "2024" cluster Sharpe ratio | 3.07 | 2.8427 | −0.2273 | ±0.005 | **FAIL** |
+| 5 | K-means k = 4, "2024" cluster Sharpe ratio (accepted configuration, §4) | 3.07 | 3.0628 | −0.0072 | ±0.005 (owner-approved bound ±0.01) | **ACCEPTED (owner decision A)** |
+| 5′ | *Same metric, as pinned (raw closes, 49 tickers), for information* | 3.07 | 2.8427 | −0.2273 | ±0.005 | not reproduced |
 
 ### 2.1 GARCH detail: every figure reproduces at the notebook's displayed precision
 
@@ -121,12 +124,20 @@ on 2024-12-31, unadjusted).
 ### 3.4 What has *not* been done
 
 The clustering algorithm, features, scaling, k, `random_state`, windows and Sharpe
-definition were not changed to force agreement. Committed `backend/data/reference/*`
-files contain the **raw-close** run that the pinned code produces.
+definition were not changed to force agreement. Committed `backend/data/reference/kmeans_original_*.csv`
+files contain the accepted-configuration run; the `*_as_pinned.csv` files contain the run
+on raw closes that the pinned code produces.
 
-## 4. Decision required from the project owner
+## 4. Owner decision
 
-Refactoring (Phase 3 onwards) is paused. One of the following decisions is needed:
+**Decision (2026-12-20): option A.** The accepted K-means reference configuration is
+dividend-adjusted closes, the original 50-ticker universe (Tata Motors via `TMPV.NS`) and
+the code's "2024" window. `reproduce.py` reports the metric as
+`ACCEPTED (owner decision A)` if it lies within ±0.01 of 3.07, and fails otherwise. All
+downstream peer-risk analytics use the accepted configuration
+(`snapshot.kmeans_long("accepted")`).
+
+The options that were presented:
 
 * **A. Accept** the closest faithful configuration (dividend-adjusted closes, the
   original 50-ticker universe with Tata Motors via `TMPV.NS`, the code's "2024" window)
