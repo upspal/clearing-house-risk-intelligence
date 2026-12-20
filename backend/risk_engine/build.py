@@ -2,9 +2,12 @@
 
     cd backend && python -m risk_engine.build [--out PATH]
 
-Runs Module A (margin risk) and Module B (peer risk) from the frozen data snapshot,
-validates the result against ``schemas.dashboard.RiskDashboard`` and writes
-``frontend/public/data/risk_dashboard.json``.
+Runs Module A (margin risk) and Module B (peer risk), validates the result against
+``schemas.dashboard.RiskDashboard`` and writes ``frontend/public/data/risk_dashboard.json``.
+
+Data vintage: the ``current`` snapshot (``backend/data/current``, written by
+``scripts/fetch_current.py``) when it exists, otherwise the frozen ``reference``
+snapshot. ``--vintage`` forces one.
 """
 from __future__ import annotations
 
@@ -55,27 +58,45 @@ REPRO_DESCRIPTIONS = {
     "kmeans_k4_2024_cluster_sharpe": "K-means k=4, window 2024: highest cluster-average Sharpe",
 }
 
-LIMITATIONS = [
-    "The margin proxy is 1-day 99% VaR scaled by sqrt(2) for an assumed 2-day margin period of risk. It is "
-    "illustrative only. It omits liquidity and concentration add-ons, portfolio offsets, stress add-ons, "
-    "anti-procyclicality tools and the governance of a real CCP initial-margin model.",
-    "Module A covers four large-cap NSE stocks (TCS, Infosys, Asian Paints, Bajaj Finance) and a 979-day "
-    "out-of-sample period (January 2021 to December 2024). Results may not generalise to other instruments "
-    "or periods.",
-    "The COVID-19 window predates the out-of-sample period. For it, out-of-sample VaR, breaches and margin "
-    "proxy are unavailable, and only in-sample or benchmark volatility is shown.",
-    "The Christoffersen test used is the independence test (1 df), as in the original research. The joint "
-    "conditional-coverage test is reported separately for reference.",
-    "EWMA variances before the out-of-sample start are seeded with the variance of the first 500 returns and "
-    "therefore contain look-ahead. They are shown for context only and never backtested.",
-    "Peer-risk features use dividend-adjusted closes and restore Tata Motors from its post-demerger ticker "
-    "(owner decision A). The published K-means figure 3.07 reproduces as 3.0628.",
-    "Each yearly K-means model is estimated independently. Cluster ids are arbitrary, tiers rank risk only "
-    "within a window, and display colours are aligned across years for readability only.",
-    "Sector labels are a manually transcribed reference table and are not part of the original research.",
-    "Price data comes from Yahoo Finance (snapshot dated in the provenance section) and may contain vendor "
-    "errors or later revisions.",
-]
+def limitations(margin: dict, peer: dict, vintage: str) -> list[str]:
+    days = margin["instruments"][0]["backtests"][0]["days"]
+    s, e = pd.Timestamp(margin["oos_start"]), pd.Timestamp(margin["oos_end"])
+    out = [
+        "The margin proxy is 1-day 99% VaR scaled by sqrt(2) for an assumed 2-day margin period of risk. It is "
+        "illustrative only. It omits liquidity and concentration add-ons, portfolio offsets, stress add-ons, "
+        "anti-procyclicality tools and the governance of a real CCP initial-margin model.",
+        f"Module A covers four large-cap NSE stocks (TCS, Infosys, Asian Paints, Bajaj Finance) and a {days}-day "
+        f"out-of-sample period ({s:%B %Y} to {e:%B %Y}). Results may not generalise to other instruments "
+        "or periods.",
+        "The COVID-19 window predates the out-of-sample period. For it, out-of-sample VaR, breaches and margin "
+        "proxy are unavailable, and only in-sample or benchmark volatility is shown.",
+        "The Christoffersen test used is the independence test (1 df), as in the original research. The joint "
+        "conditional-coverage test is reported separately for reference.",
+        "EWMA variances before the out-of-sample start are seeded with the variance of the first 500 returns and "
+        "therefore contain look-ahead. They are shown for context only and never backtested.",
+        "Peer-risk features use dividend-adjusted closes and restore Tata Motors from its post-demerger ticker "
+        "(owner decision A). The published K-means figure 3.07 reproduces as 3.0628.",
+        "Each yearly K-means model is estimated independently. Cluster ids are arbitrary, tiers rank risk only "
+        "within a window, and display colours are aligned across years for readability only.",
+        "Sector labels are a manually transcribed reference table and are not part of the original research.",
+        "Price data comes from Yahoo Finance (snapshot dated in the provenance section) and may contain vendor "
+        "errors or later revisions.",
+    ]
+    if vintage == "current":
+        excl = sorted({x["ticker"] for w in peer["windows"] for x in w["excluded"]})
+        partial = [w["name"] for w in peer["windows"] if w["partial"]]
+        out.append("Results beyond the published research period (Module A from 2025, peer windows named 2025 and later) "
+                   "extend the original method to newer data and have no published counterpart. The "
+                   "universe is the original fixed 50-stock list, not the current index membership.")
+        if partial:
+            out.append(f"Peer window {', '.join(partial)} is year to date: its features cover a part year and are "
+                       "not directly comparable with full-year windows.")
+        if excl:
+            out.append(f"{', '.join(excl)} is excluded from peer windows that contain an unadjusted corporate "
+                       "action in the Yahoo series (see provenance); no adjustment factor is estimated.")
+    return out
+
+
 
 
 # --------------------------------------------------------------------------- helpers
@@ -215,9 +236,9 @@ def instrument_json(res: margin_pipeline.InstrumentResult) -> dict:
     }
 
 
-def stress_peer_observations() -> list[dict]:
+def stress_peer_observations(vintage: str = "reference") -> list[dict]:
     """Realised behaviour of the Adani group stocks present in the K-means universe."""
-    panel = snapshot.kmeans_close_panel("accepted")
+    panel = snapshot.kmeans_close_panel("accepted", vintage)
     out = []
     w = next(x for x in sw.STRESS_WINDOWS if x.key == "adani_hindenburg")
     for t in ("ADANIENT.NS", "ADANIPORTS.NS"):
@@ -238,7 +259,7 @@ def stress_peer_observations() -> list[dict]:
     return out
 
 
-def margin_module(results: dict[str, margin_pipeline.InstrumentResult]) -> dict:
+def margin_module(results: dict[str, margin_pipeline.InstrumentResult], vintage: str = "reference") -> dict:
     instruments = [instrument_json(r) for r in results.values()]
     summary = []
     for m in margin_pipeline.MODELS:
@@ -258,7 +279,7 @@ def margin_module(results: dict[str, margin_pipeline.InstrumentResult]) -> dict:
         "avg_qlike_gain_vs_ewma_pct": num(np.mean([i["accuracy"]["vs_ewma"]["qlike_gain_pct"] for i in instruments])),
         "stress_windows": [{"key": w.key, "name": w.name, "start": w.start, "end": w.end,
                             "description": w.description} for w in sw.STRESS_WINDOWS],
-        "stress_peer_observations": stress_peer_observations(),
+        "stress_peer_observations": stress_peer_observations(vintage),
         "margin_proxy_definition": (f"Illustrative VaR-derived margin proxy = 1-day 99% VaR x sqrt({config.MPOR_DAYS}) "
                                     f"(assumed {config.MPOR_DAYS}-day margin period of risk, square-root-of-time), "
                                     "in % of position value. Not a CCP initial-margin requirement."),
@@ -273,7 +294,7 @@ def matrix(m: dict) -> dict:
 
 
 def window_label(w) -> str:
-    return f"{w.name} (data {w.data_first} to {w.data_last})"
+    return f"{w.name} (data {w.data_first} to {w.data_last}{', year to date' if w.partial else ''})"
 
 
 def peer_module(pr: peer_pipeline.PeerResult) -> dict:
@@ -297,7 +318,9 @@ def peer_module(pr: peer_pipeline.PeerResult) -> dict:
                     "sharpe": num(row["Sharpe Ratio"]), "max_drawdown": num(row["Max Drawdown"]),
                     "ma_ratio": num(row["Rolling_50_200_Ratio"])} for s, row in mem.sort_index().iterrows()]
         windows.append({"name": w.name, "start": w.start, "end": w.end, "data_first": w.data_first,
-                        "data_last": w.data_last, "label": window_label(w), "clusters": clusters, "members": members})
+                        "data_last": w.data_last, "label": window_label(w), "partial": w.partial,
+                        "excluded": [{"ticker": t, "reason": r} for t, r in sorted(w.excluded.items())],
+                        "clusters": clusters, "members": members})
 
     sector_of = sector_ref.SECTORS
     watchlists = [{"from_window": x["from"], "to_window": x["to"],
@@ -322,7 +345,20 @@ def peer_module(pr: peer_pipeline.PeerResult) -> dict:
 
 
 # --------------------------------------------------------------------------- assemble
-def provenance_block() -> dict:
+def dashboard_data_block(vintage: str, last_price_date: str) -> dict:
+    prov = snapshot.provenance(vintage)
+    desc = ("Frozen reference snapshot with the original projects' date ranges (it reproduces the published "
+            "results)." if vintage == "reference" else
+            "Current snapshot: the reference download calls extended to the latest trading day "
+            "(backend/scripts/fetch_current.py). The frozen reference snapshot is kept for the reproduction.")
+    return {"vintage": vintage, "description": desc, "downloaded_at_utc": prov.get("downloaded_at_utc"),
+            "yfinance_version": prov.get("yfinance_version"), "last_price_date": last_price_date,
+            "corporate_action_breaks": ([{"ticker": t, "from_date": d, "note": n}
+                                         for t, (d, n) in snapshot.CORPORATE_ACTION_BREAKS.items()]
+                                        if vintage == "current" else [])}
+
+
+def provenance_block(vintage: str = "reference", last_price_date: str = "") -> dict:
     prov = snapshot.provenance()
     rows = []
     decisions = []
@@ -341,7 +377,8 @@ def provenance_block() -> dict:
             "kmeans_variant_note": ("Dividend-adjusted closes (auto_adjust=True); TATAMOTORS.NS history from "
                                     "TMPV.NS. See docs/reproduction_report.md."),
             "kmeans_failed_downloads": prov.get("kmeans", {}).get("failed", []),
-            "reproduction": rows, "owner_decisions": decisions}
+            "reproduction": rows, "owner_decisions": decisions,
+            "dashboard_data": dashboard_data_block(vintage, last_price_date)}
 
 
 def model_specs() -> list[dict]:
@@ -362,11 +399,18 @@ def model_specs() -> list[dict]:
     ]
 
 
-def build(out_path: Path = DEFAULT_OUT) -> dict:
-    results = margin_pipeline.run_all()
-    margin = margin_module(results)
-    peer = peer_module(peer_pipeline.run("accepted"))
+def default_vintage() -> str:
+    return "current" if snapshot.has_vintage("current") else "reference"
+
+
+def build(out_path: Path = DEFAULT_OUT, vintage: str | None = None) -> dict:
+    vintage = vintage or default_vintage()
+    results = margin_pipeline.run_all(vintage=vintage)
+    margin = margin_module(results, vintage)
+    peer = peer_module(peer_pipeline.run("accepted", vintage=vintage))
     first_dates = next(iter(results.values())).returns.index
+    last_price = max(r.returns.index[-1] for r in results.values())
+    last_peer = peer["windows"][-1]
     doc = {
         "metadata": {"title": "Clearing-House Risk Intelligence", "schema_version": SCHEMA_VERSION,
                      "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -374,14 +418,15 @@ def build(out_path: Path = DEFAULT_OUT) -> dict:
         "reporting_period": {"start": margin["oos_start"], "end": margin["oos_end"],
                              "out_of_sample_days": margin["instruments"][0]["backtests"][0]["days"],
                              "full_sample_start": iso(first_dates[0]),
-                             "description": "Out-of-sample backtest period of the margin risk monitor (rolling "
-                                            "500-day estimation, refitted daily). Peer-risk windows run from 2019 to 2023."},
-        "provenance": provenance_block(),
+                             "description": ("Out-of-sample backtest period of the margin risk monitor (rolling "
+                                             "500-day estimation, refitted daily). Peer-risk windows cover data from "
+                                             f"{peer['windows'][0]['data_first'][:4]} to {last_peer['data_last']}.")},
+        "provenance": provenance_block(vintage, iso(last_price)),
         "model_specs": model_specs(),
         "margin": margin,
         "peer": peer,
         "committee": {"observations": observations.build(margin, peer), "rules": observations.RULES},
-        "limitations": LIMITATIONS,
+        "limitations": limitations(margin, peer, vintage),
     }
     validated = RiskDashboard.model_validate(doc)
     data = validated.model_dump(mode="json")
@@ -393,10 +438,14 @@ def build(out_path: Path = DEFAULT_OUT) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("--vintage", choices=snapshot.VINTAGES, default=None,
+                    help="price snapshot (default: current if present, else reference)")
     args = ap.parse_args()
-    data = build(args.out)
+    data = build(args.out, args.vintage)
     size = args.out.stat().st_size / 1024
     print(f"wrote {args.out} ({size:.0f} KiB), schema {data['metadata']['schema_version']}, "
+          f"data {data['provenance']['dashboard_data']['vintage']} to "
+          f"{data['provenance']['dashboard_data']['last_price_date']}, "
           f"{len(data['margin']['instruments'])} instruments, {len(data['peer']['windows'])} peer windows, "
           f"{len(data['committee']['observations'])} committee observations")
 

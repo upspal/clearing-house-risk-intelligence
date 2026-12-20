@@ -26,11 +26,29 @@ class PeerResult:
     sector_comparison: list[dict]
     universe: list[str]
     variant: str
+    vintage: str = "reference"
 
 
-def run(variant: str = "accepted", k: int = config.K) -> PeerResult:
-    panel = snapshot.kmeans_close_panel(variant)
-    windows = [km.cluster_window(panel, w, k) for w in config.KMEANS_WINDOWS]
+def excluded_for(window: dict) -> dict[str, str]:
+    """Tickers whose series has an unadjusted corporate action inside or before the window."""
+    end = pd.Timestamp(window["end"])
+    return {t: note for t, (d, note) in snapshot.CORPORATE_ACTION_BREAKS.items() if pd.Timestamp(d) <= end}
+
+
+def window_panel(panel: pd.DataFrame, window: dict) -> tuple[pd.DataFrame, dict[str, str]]:
+    excl = {t: n for t, n in excluded_for(window).items() if t in panel.columns}
+    return panel.drop(columns=list(excl)), excl
+
+
+def run(variant: str = "accepted", k: int = config.K, vintage: str = "reference") -> PeerResult:
+    panel = snapshot.kmeans_close_panel(variant, vintage)
+    defs = config.KMEANS_WINDOWS if vintage == "reference" else config.kmeans_windows(panel.index.max())
+    windows = []
+    for w in defs:
+        p, excl = window_panel(panel, w)
+        res = km.cluster_window(p, w, k)
+        res.excluded = excl
+        windows.append(res)
     stats = [km.cluster_stats(w) for w in windows]
     tier_tables = [tiers.tier_map(w.features) for w in windows]
     maps = alignment.align([w.features for w in windows])
@@ -52,7 +70,7 @@ def run(variant: str = "accepted", k: int = config.K) -> PeerResult:
 
     sector_cmp = []
     for w in windows:
-        rets = ft.window_returns(ft.window_prices(panel, w.start, w.end))
+        rets = ft.window_returns(ft.window_prices(panel.drop(columns=list(w.excluded)), w.start, w.end))
         sector_cmp.append({"window": w.name, **sector_comparison.compare(w.features, SECTORS, rets)})
     return PeerResult(windows, stats, tier_tables, maps, members, tier_mig, clus_mig, wls, sector_cmp,
-                      list(panel.columns), variant)
+                      list(panel.columns), variant, vintage)

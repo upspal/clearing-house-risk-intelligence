@@ -113,6 +113,7 @@ def run_instrument(name: str, prices: pd.Series, rolling: pd.DataFrame | None = 
     return res
 
 
-def run_all(rolling: dict[str, pd.DataFrame] | None = None) -> dict[str, InstrumentResult]:
-    prices = snapshot.garch_prices()
+def run_all(rolling: dict[str, pd.DataFrame] | None = None,
+            vintage: str = "reference") -> dict[str, InstrumentResult]:
+    prices = snapshot.garch_prices(vintage)
     return {n: run_instrument(n, p, (rolling or {}).get(n)) for n, p in prices.items()}

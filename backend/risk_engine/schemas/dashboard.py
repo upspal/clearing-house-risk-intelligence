@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
 
 Num = float | None
 
@@ -40,6 +40,22 @@ class ReproductionRow(Strict):
     status: str
 
 
+class CorporateActionBreak(Strict):
+    ticker: str
+    from_date: str
+    note: str
+
+
+class DataVintage(Strict):
+    """NEW in 1.1.0: which price snapshot the dashboard was built from."""
+    vintage: Literal["reference", "current"]
+    description: str
+    downloaded_at_utc: str | None
+    yfinance_version: str | None
+    last_price_date: str
+    corporate_action_breaks: list[CorporateActionBreak]
+
+
 class Provenance(Strict):
     sources: list[SourceRepo]
     data_source: str
@@ -51,11 +67,12 @@ class Provenance(Strict):
     kmeans_failed_downloads: list[str]
     reproduction: list[ReproductionRow]
     owner_decisions: list[str]
+    dashboard_data: DataVintage
 
 
 class Metadata(Strict):
     title: str
-    schema_version: Literal["1.0.0"] = SCHEMA_VERSION
+    schema_version: Literal["1.1.0"] = SCHEMA_VERSION
     generated_at_utc: str
     generator: str
     disclaimer: str
@@ -281,6 +298,11 @@ class MemberOut(Strict):
     ma_ratio: float
 
 
+class Exclusion(Strict):
+    ticker: str
+    reason: str
+
+
 class PeerWindow(Strict):
     name: str
     start: str
@@ -288,6 +310,8 @@ class PeerWindow(Strict):
     data_first: str
     data_last: str
     label: str
+    partial: bool          # NEW in 1.1.0: data ends before the window end (year to date)
+    excluded: list[Exclusion]  # NEW in 1.1.0: tickers removed before clustering, with the reason
     clusters: list[ClusterOut]
     members: list[MemberOut]
 
