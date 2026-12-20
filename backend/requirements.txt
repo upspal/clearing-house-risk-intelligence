@@ -11,3 +11,4 @@ reportlab>=4.2,<5
 pytest>=8,<9
 # Only needed to refresh the data snapshot (backend/scripts/fetch_data.py)
 yfinance>=0.2.51
+pypdf>=4,<8
