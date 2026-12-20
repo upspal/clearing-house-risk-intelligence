@@ -1,8 +1,8 @@
-// Mirrors backend/risk_engine/schemas/dashboard.py (schema 1.0.0).
+// Mirrors backend/risk_engine/schemas/dashboard.py (schema 1.1.0).
 // Percent fields end in _pct (1 = 1%); peer-risk features are decimals (0.25 = 25%).
 // null means "unavailable" and must never be shown as 0.
 
-export const SUPPORTED_SCHEMA = "1.0.0";
+export const SUPPORTED_SCHEMA = "1.1.0";
 
 export type Num = number | null;
 export type ModelKey = "garch_t" | "ewma" | "hist21" | "hs500";
@@ -68,7 +68,13 @@ export interface MemberOut {
 }
 export interface PeerWindow {
   name: string; start: string; end: string; data_first: string; data_last: string; label: string;
+  partial: boolean; excluded: { ticker: string; reason: string }[];
   clusters: ClusterOut[]; members: MemberOut[];
+}
+export interface DataVintage {
+  vintage: "reference" | "current"; description: string; downloaded_at_utc: string | null;
+  yfinance_version: string | null; last_price_date: string;
+  corporate_action_breaks: { ticker: string; from_date: string; note: string }[];
 }
 export interface Matrix { from_window: string; to_window: string; states: number[]; counts: number[][] }
 export interface WatchItem {
@@ -100,6 +106,7 @@ export interface Dashboard {
     data_source: string; data_downloaded_at_utc: string | null; yfinance_version: string | null;
     garch_tickers: Record<string, string>; kmeans_variant: string; kmeans_variant_note: string;
     kmeans_failed_downloads: string[]; reproduction: ReproductionRow[]; owner_decisions: string[];
+    dashboard_data: DataVintage;
   };
   model_specs: { key: ModelKey; label: string; origin: "original" | "new"; distribution: string; formula: string; parameters: Record<string, string | number> }[];
   margin: MarginModule;

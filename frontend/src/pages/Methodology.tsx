@@ -82,7 +82,7 @@ export function Methodology({ d }: { d: Dashboard }) {
           <p>Procyclicality diagnostics: peak-to-trough ratio, largest 1-, 5- and 20-day relative increases, days with a 5-day rise above 25%, and the correlation of daily changes in the proxy and in the volatility forecast.</p>
         </Section>
         <Section title="K-means peer clustering">
-          <p>For each window named Y (2020 to 2024), prices from 1 January Y−1 to 1 January Y inclusive are used. The window named 2024 therefore holds 2023 data. Simple daily returns give five features per stock: annualised mean return (×252), annualised volatility (×√252), Sharpe ratio (return/volatility, no risk-free rate), maximum drawdown and the final 50/200-day moving-average ratio.</p>
+          <p>For each window named Y, prices from 1 January Y−1 to 1 January Y inclusive are used, so the window named 2024 holds 2023 data. The original research covers windows 2020 to 2024. Later windows, up to {d.peer.windows[d.peer.windows.length - 1].label}, apply the same method to newer data; a window whose data ends before its end date is marked year to date. Simple daily returns give five features per stock: annualised mean return (×252), annualised volatility (×√252), Sharpe ratio (return/volatility, no risk-free rate), maximum drawdown and the final 50/200-day moving-average ratio.</p>
           <p>Features are min-max scaled to [1, 10]. Then scikit-learn K-means is run with k = {p.k}, random_state = 42 and n_init = 10, unchanged from the original. Cluster statistics are equal-weighted member averages. Data variant: {d.provenance.kmeans_variant_note}</p>
         </Section>
         <Section title="Risk-tier interpretation">
@@ -111,7 +111,9 @@ export function Methodology({ d }: { d: Dashboard }) {
               </li>
             ))}
             <li className="text-xs text-muted">
-              Prices: {d.provenance.data_source} (yfinance {d.provenance.yfinance_version ?? "–"}), snapshot {d.provenance.data_downloaded_at_utc ?? "–"}.
+              Prices: {d.provenance.data_source}. Dashboard data: {d.provenance.dashboard_data.description} Prices to {d.provenance.dashboard_data.last_price_date}, downloaded {d.provenance.dashboard_data.downloaded_at_utc ?? "–"} (yfinance {d.provenance.dashboard_data.yfinance_version ?? "–"}).
+              {" "}Reproduction data: frozen snapshot downloaded {d.provenance.data_downloaded_at_utc ?? "–"} (yfinance {d.provenance.yfinance_version ?? "–"}).
+              {d.provenance.dashboard_data.corporate_action_breaks.map((b) => <span key={b.ticker}> Corporate action: {b.ticker} from {b.from_date}. {b.note}</span>)}
               Margin instruments: {Object.entries(d.provenance.garch_tickers).map(([k, v]) => `${k} (${v})`).join(", ")}.
               {d.provenance.kmeans_failed_downloads.length > 0 && <> Not served by Yahoo at download time: {d.provenance.kmeans_failed_downloads.join(", ")} (restored via its successor ticker, see the reproduction report).</>}
             </li>

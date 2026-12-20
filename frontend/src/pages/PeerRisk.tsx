@@ -75,7 +75,12 @@ export function PeerRisk({ d, t }: { d: Dashboard; t: ChartTokens }) {
       <div className="no-print card flex flex-wrap items-center gap-4 rounded-lg border border-line bg-surface px-4 py-2.5">
         <Select label="Window" value={wName} onChange={(v) => { setWName(v); setSelected(null); }}
           options={p.windows.map((x) => ({ value: x.name, label: x.label }))} />
-        <span className="text-xs text-muted">The window named {w.name} uses prices from {w.data_first} to {w.data_last}, as in the original code.</span>
+        <span className="text-xs text-muted">
+          The window named {w.name} uses prices from {w.data_first} to {w.data_last}, following the original code's naming.
+          {w.partial && <> <strong className="font-medium text-ink">Year to date:</strong> features cover part of a year and are not directly comparable with full-year windows.</>}
+          {Number(w.name) > 2024 && <> Windows after 2024 extend the original research to newer data and have no published counterpart.</>}
+          {w.excluded.map((x) => <span key={x.ticker}> <strong className="font-medium text-ink">{x.ticker.replace(".NS", "")} excluded:</strong> {x.reason}</span>)}
+        </span>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-3">
@@ -87,13 +92,13 @@ export function PeerRisk({ d, t }: { d: Dashboard; t: ChartTokens }) {
         </Card>
         <Card className="lg:col-span-2" title="Cluster characteristics" subtitle="Equal-weighted averages of member features (annualised; Sharpe without risk-free rate, as in the original)">
           <TableWrap caption="Cluster characteristics">
-            <thead><tr><Th>Tier</Th><Th right>Cluster id</Th><Th right>Stocks</Th><Th right>Return</Th><Th right>Volatility</Th><Th right>Sharpe (min–max)</Th><Th right>Max drawdown</Th><Th right>MA50/200</Th><Th right>Risk score</Th></tr></thead>
+            <thead><tr><Th>Tier</Th><Th right>Cluster id</Th><Th right>Stocks</Th><Th right>Return</Th><Th right>Volatility</Th><Th right>Sharpe (avg, range)</Th><Th right>Max drawdown</Th><Th right>MA50/200</Th><Th right>Risk score</Th></tr></thead>
             <tbody>
               {clusters.map((c) => (
                 <tr key={c.cluster}>
                   <Td className="whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: tierColor(t, c.tier) }} />Tier {c.tier} · {c.tier_label}</span></Td>
                   <Td right>{c.cluster}</Td><Td right>{c.stocks}</Td><Td right>{frac(c.return_avg)}</Td><Td right>{frac(c.volatility_avg)}</Td>
-                  <Td right>{num(c.sharpe_avg)} <span className="text-muted">({num(c.sharpe_min)}–{num(c.sharpe_max)})</span></Td>
+                  <Td right>{num(c.sharpe_avg)}<span className="block text-[11px] text-muted">{num(c.sharpe_min)} to {num(c.sharpe_max)}</span></Td>
                   <Td right>{frac(c.max_drawdown_avg)}</Td><Td right>{num(c.ma_ratio_avg, 3)}</Td><Td right>{num(c.risk_score)}</Td>
                 </tr>
               ))}

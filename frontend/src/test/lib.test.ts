@@ -52,7 +52,8 @@ describe("instrument and peer filtering", () => {
   it("builds a tier path across all windows", () => {
     const path = tierPath(d, "ADANIENT.NS");
     expect(path).toHaveLength(d.peer.windows.length);
-    expect(path[path.length - 1].tier).toBe(4);
+    const i2024 = d.peer.windows.findIndex((w) => w.name === "2024");
+    expect(path[i2024].tier).toBe(4); // ADANIENT escalated to the top tier in window 2024 (2023 data)
     expect(tierPath(d, "NOT-A-STOCK").every((r) => r.tier === null)).toBe(true);
   });
 });

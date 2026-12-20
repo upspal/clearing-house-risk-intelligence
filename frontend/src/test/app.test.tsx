@@ -6,6 +6,7 @@ import { MarginRisk } from "../pages/MarginRisk";
 import { PeerRisk } from "../pages/PeerRisk";
 import { TOKENS } from "../charts/theme";
 import { loadFixture } from "./fixture";
+import { pct } from "../lib/format";
 
 const d = loadFixture();
 const t = TOKENS.light;
@@ -39,7 +40,8 @@ describe("App", () => {
     vi.stubGlobal("fetch", okFetch(d));
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
-    expect(screen.getAllByText("1.28%").length).toBeGreaterThan(0);
+    const garch99 = d.margin.model_summary.find((m) => m.model === "garch_t" && m.level === 0.99)!;
+    expect(screen.getAllByText(pct(garch99.avg_breach_rate_pct)).length).toBeGreaterThan(0);
     expect(screen.getAllByTestId("echart").length).toBeGreaterThan(0);
     await act(async () => { window.location.hash = "#/methodology"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
     expect(await screen.findByRole("heading", { level: 1, name: "Methodology" })).toBeInTheDocument();
@@ -57,7 +59,9 @@ describe("Margin Risk Monitor", () => {
   it("shows an empty state, not zeros, for the COVID window before the out-of-sample period", () => {
     render(<MarginRisk d={d} t={t} />);
     fireEvent.click(screen.getByRole("radio", { name: "COVID-19" }));
-    expect(screen.getByText("No out-of-sample VaR in this range")).toBeInTheDocument();
+    // both the backtest table and the VaR chart show an empty state
+    expect(screen.getAllByText("No out-of-sample VaR in this range").length).toBe(2);
+    expect(screen.queryByRole("table", { name: "Backtest results by model" })).toBeNull();
     expect((screen.getByLabelText("Start date") as HTMLInputElement).value).toBe("2020-02-17");
   });
 
@@ -67,6 +71,18 @@ describe("Margin Risk Monitor", () => {
     fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2030-01-01" } });
     // dates are clamped to the data; the clamped one-day range still renders
     expect((screen.getByLabelText("End date") as HTMLInputElement).value).toBe(d.margin.instruments[0].series.dates.at(-1));
+  });
+
+  it("shows published backtests for the full period and recomputes them for a custom range", () => {
+    render(<MarginRisk d={d} t={t} />);
+    expect(screen.getByText("Published")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2023-01-01" } });
+    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2023-03-31" } });
+    expect(screen.getByText("Recomputed for range")).toBeInTheDocument();
+    expect(screen.getByText(/Selected range 2023-01-01 to 2023-03-31/)).toBeInTheDocument();
+    expect(screen.getByText(/little power over short periods/)).toBeInTheDocument();
+    const rows = within(screen.getByRole("table", { name: "Backtest results by model" })).getAllByRole("row");
+    expect(rows).toHaveLength(5);
   });
 
   it("switches VaR level", () => {

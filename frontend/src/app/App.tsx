@@ -85,7 +85,7 @@ export function App() {
           </p>
           {state.status === "ready" && (
             <p className="mt-1">
-              Data: {state.data.provenance.data_source}, snapshot {state.data.provenance.data_downloaded_at_utc?.slice(0, 10) ?? "–"} ·
+              Data: {state.data.provenance.data_source}, prices to {state.data.provenance.dashboard_data.last_price_date} (downloaded {state.data.provenance.dashboard_data.downloaded_at_utc?.slice(0, 10) ?? "–"}) ·
               schema {state.data.metadata.schema_version} · generated {state.data.metadata.generated_at_utc.slice(0, 10)} · built on{" "}
               <a className="underline" href="https://github.com/upspal/GARCH-Volatility-Estimation">GARCH-Volatility-Estimation</a> and{" "}
               <a className="underline" href="https://github.com/upspal/K-Means-on-Stocks">K-Means-on-Stocks</a>.

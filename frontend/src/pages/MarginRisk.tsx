@@ -5,6 +5,7 @@ import { EChart } from "../charts/EChart";
 import { breachTimelineOption, lineChartOption, varChartOption } from "../charts/options";
 import { Card, EmptyState, Note, PassFail, Segmented, Select, TableWrap, Tag, Td, Th, Toggle } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
+import { LOW_POWER_DAYS, backtestRange, coversOos } from "../lib/backtest";
 import { backtestFor, clampRange, countAvailable, findInstrument, presetRange, rangeIndices, slice, type Preset, type Range } from "../lib/filters";
 import { frac, num, pct, pval } from "../lib/format";
 import { MODEL_KEYS, MODEL_LABEL, MODEL_ORIGIN } from "../lib/models";
@@ -46,6 +47,16 @@ export function MarginRisk({ d, t }: { d: Dashboard; t: ChartTokens }) {
   const varKey = lv === 0.99 ? "var99_pct" : "var95_pct";
   const breachKey = lv === 0.99 ? "breach_dates_99" : "breach_dates_95";
   const oosInRange = countAvailable(slice(inst.series.var99_pct.garch_t, idx));
+
+  // Backtests: the published full-period results, or the same tests recomputed in the browser for the
+  // selected range from the published daily VaR and breach dates (models are not re-run).
+  const published = coversOos(range, d.margin.oos_start, d.margin.oos_end);
+  const bts = useMemo(() => Object.fromEntries(MODEL_KEYS.map((k) => [k,
+    published ? backtestFor(inst, k, lv)! : backtestRange(inst, k, lv, range)])) as Record<ModelKey, ReturnType<typeof backtestRange>>,
+  [published, inst, lv, range]);
+  const btDays = bts.garch_t?.days ?? 0;
+  const effStart = range.start > d.margin.oos_start ? range.start : d.margin.oos_start;
+  const effEnd = range.end < d.margin.oos_end ? range.end : d.margin.oos_end;
 
   const volOpt = useMemo(() => lineChartOption(t, xs, [
     ...active.filter((k) => k !== "hs500").map((k) => ({
@@ -99,12 +110,26 @@ export function MarginRisk({ d, t }: { d: Dashboard; t: ChartTokens }) {
       </div>
 
       <Card title={`Model comparison · ${inst.name} · ${level === "0.99" ? "99" : "95"}% one-day VaR`}
-        subtitle={`Full out-of-sample period ${d.margin.oos_start} to ${d.margin.oos_end}; significance 5%`}>
+        subtitle={published
+          ? `Full out-of-sample period ${d.margin.oos_start} to ${d.margin.oos_end} (published results); significance 5%`
+          : btDays > 0
+            ? `Selected range ${effStart} to ${effEnd} · ${btDays} days · tests recomputed in the browser from the published daily VaR and breaches; significance 5%`
+            : "Selected range"}
+        actions={<Tag tone={published ? "accent" : "neutral"}>{published ? "Published" : "Recomputed for range"}</Tag>}>
+        {btDays === 0 ? (
+          <EmptyState title="No out-of-sample VaR in this range">
+            Backtests need out-of-sample VaR, which starts on {d.margin.oos_start}. Choose a range that overlaps {d.margin.oos_start} to {d.margin.oos_end}.
+          </EmptyState>
+        ) : (<>
+        {!published && btDays < LOW_POWER_DAYS && (
+          <Note>Only {btDays} days in this range ({num(btDays * (1 - lv), 1)} breaches expected at this level). Coverage and independence tests have little power over short periods; treat the results as indicative.</Note>
+        )}
         <TableWrap caption="Backtest results by model">
           <thead><tr><Th>Model</Th><Th>Origin</Th><Th right>Breaches / expected</Th><Th right>Rate</Th><Th right>Kupiec LR</Th><Th>Kupiec</Th><Th right>Christ. LR</Th><Th>Christoffersen</Th><Th right>CC p (ref.)</Th></tr></thead>
           <tbody>
             {MODEL_KEYS.map((k) => {
-              const b = backtestFor(inst, k, lv)!;
+              const b = bts[k];
+              if (!b) return null;
               return (
                 <tr key={k}>
                   <Td><span className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block h-[3px] w-3 rounded" style={{ background: modelColor(t, k) }} />{MODEL_LABEL[k]}</span></Td>
@@ -119,10 +144,11 @@ export function MarginRisk({ d, t }: { d: Dashboard; t: ChartTokens }) {
           </tbody>
         </TableWrap>
         <ul className="mt-3 space-y-1 text-xs leading-relaxed text-muted">
-          {MODEL_KEYS.filter((k) => models[k]).map((k) => <li key={k}><span className="font-medium text-ink">{MODEL_LABEL[k]}:</span> {backtestFor(inst, k, lv)!.interpretation}</li>)}
+          {MODEL_KEYS.filter((k) => models[k] && bts[k]).map((k) => <li key={k}><span className="font-medium text-ink">{MODEL_LABEL[k]}:</span> {bts[k]!.interpretation}</li>)}
         </ul>
+        </>)}
         <Note>
-          Forecast accuracy (QLIKE, lower is better): GARCH-t {num(inst.accuracy.qlike.garch_t, 4)}, EWMA {num(inst.accuracy.qlike.ewma, 4)}, 21-day {num(inst.accuracy.qlike.hist21, 4)}.
+          Forecast accuracy over the full out-of-sample period (QLIKE, lower is better): GARCH-t {num(inst.accuracy.qlike.garch_t, 4)}, EWMA {num(inst.accuracy.qlike.ewma, 4)}, 21-day {num(inst.accuracy.qlike.hist21, 4)}.
           GARCH-t vs 21-day: {pct(inst.accuracy.vs_hist21.qlike_gain_pct, 1)} lower loss (Diebold-Mariano p {pval(inst.accuracy.vs_hist21.dm_p)});
           vs EWMA: {pct(inst.accuracy.vs_ewma.qlike_gain_pct, 1)} (p {pval(inst.accuracy.vs_ewma.dm_p)}). The joint conditional-coverage (CC) p-value is shown for reference; the pass rule uses Kupiec and Christoffersen independence, as in the original research.
         </Note>
