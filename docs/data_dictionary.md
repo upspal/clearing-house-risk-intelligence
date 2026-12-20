@@ -3,7 +3,7 @@
 The dictionary has two parts:
 
 - §1: the frozen input files
-- §2: the published dashboard JSON (`frontend/public/data/risk_dashboard.json`, schema **1.0.0**)
+- §2: the published dashboard JSON (`frontend/public/data/risk_dashboard.json`, schema **1.1.0**)
 
 The authoritative schema is `backend/risk_engine/schemas/dashboard.py`. The frontend mirrors it in `frontend/src/types/dashboard.ts` and refuses any other schema version.
 
@@ -27,6 +27,10 @@ The authoritative schema is `backend/risk_engine/schemas/dashboard.py`. The fron
 | `reference/kmeans_original_*.csv` | | Output of the original `KMeans.py`: per-stock report, cluster statistics and transitions. The `_as_pinned` files are the unadjusted variant |
 | `reference/reproduction_results.json` | | Published vs reproduced values written by `tests/reproduce.py` |
 | `diagnostics/kmeans_sensitivity.csv` | | The K-means figure under each price, universe and window variant |
+| `current/garch_prices.csv.gz` | `date, ticker, close` | Current snapshot: Module A closes (`auto_adjust=True`) from 2019-01-01 to the latest trading day |
+| `current/kmeans_close_adjusted.csv.gz` | `date, ticker, close` | Current snapshot: dividend-adjusted closes for the K-means list |
+| `current/kmeans_tatamotors_tmpv.csv.gz` | `date, ticker, close, auto_adjust` | Current snapshot: Tata Motors history from TMPV.NS. Prices from the corporate-action break onwards are dropped by the loader |
+| `current/provenance.json` | | Download time, yfinance version, last price date, failed downloads |
 
 ## 2. `risk_dashboard.json`
 
@@ -42,6 +46,16 @@ The authoritative schema is `backend/risk_engine/schemas/dashboard.py`. The fron
 | `peer` | object | Module B, Peer Risk Map |
 | `committee` | object | `observations[]` (at most 3) and the `rules` that generate them |
 | `limitations[]` | string | Limitations shown in the UI and the note |
+
+`provenance.dashboard_data` (new in 1.1.0) says which snapshot the file was built from:
+
+- `vintage`: `reference` or `current`
+- `description`
+- `downloaded_at_utc` and `yfinance_version`
+- `last_price_date`
+- `corporate_action_breaks[]`, each with `ticker`, `from_date` and `note`
+
+`provenance.data_downloaded_at_utc` and `provenance.yfinance_version` always describe the frozen reference snapshot used by the reproduction.
 
 `provenance.reproduction[]` holds one row per published result. Each row has `metric`, `description`, `published`, `reproduced`, `difference`, `tolerance` and `status` (`PASS`, `FAIL` or `ACCEPTED (owner decision A)`).
 
@@ -95,7 +109,7 @@ Each test object (`kupiec`, `christoffersen`, `conditional_coverage`) has `name`
 | Field | Description |
 |---|---|
 | `k`, `data_variant`, `universe[]`, `features[]` | Model setup |
-| `windows[]` | One per yearly model. `name` is the original label, `start`/`end` the window bounds, `data_first`/`data_last` the dates actually covered, `label` the display text |
+| `windows[]` | One per yearly model. `name` is the original label, `start`/`end` the window bounds, `data_first`/`data_last` the dates actually covered, `label` the display text. `partial` (1.1.0) marks a year-to-date window. `excluded[]` (1.1.0) lists tickers removed before clustering, as `ticker` and `reason` |
 | `windows[].clusters[]` | `cluster` (raw K-means id), `display_cluster` (aligned id), `tier`, `tier_label`, `risk_score`, `stocks`, averages of each feature, `sharpe_min`, `sharpe_max`, `description`, `members[]` |
 | `windows[].members[]` | Per stock: `sector` (null if unknown), `cluster`, `display_cluster`, `tier` and the five unscaled features |
 | `tier_rule`, `tier_labels` | Text of the tier rule, and the label for each tier |

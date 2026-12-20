@@ -6,6 +6,7 @@ A static risk-monitoring dashboard and a one-page committee note, both modelled 
   - GARCH(1,1)-t, EWMA and historical VaR models, compared and backtested with the Kupiec and Christoffersen tests
   - an illustrative VaR-derived margin proxy, with procyclicality diagnostics
   - stress-window replay
+  - backtests for any date range you choose, recomputed in the browser from the published daily VaR
 - **Peer Risk Map:**
   - yearly K-means clusters of NIFTY 50 stocks, mapped to explicit risk tiers
   - tier migration, a rule-based watchlist, and a comparison of sectors with clusters
@@ -15,6 +16,7 @@ A static risk-monitoring dashboard and a one-page committee note, both modelled 
 
 **Live dashboard:** <https://upspal.github.io/clearing-house-risk-intelligence/>
 **Committee note:** [`docs/risk_committee_note.pdf`](docs/risk_committee_note.pdf)
+**Data:** prices from 2019-01-02 to **2026-12-18**, the latest trading day at the last refresh. The published research covers data to 2024; everything after that extends its method to newer data. See [Refresh the data](#refresh-the-data).
 
 ## Problem statement
 
@@ -71,7 +73,8 @@ flowchart LR
     G[GARCH-Volatility-Estimation]
     K[K-Means-on-Stocks]
   end
-  Y[(Yahoo Finance snapshot)] --> D[backend/data]
+  Y[(Yahoo Finance<br/>frozen reference snapshot)] --> D[backend/data]
+  Y2[(Yahoo Finance<br/>current snapshot)] --> DC[backend/data/current] --> E
   G -. executed by .-> R[tests/reproduce.py]
   K -. executed by .-> R
   D --> R --> REF[reference outputs]
@@ -102,7 +105,7 @@ Details and formulas are in [`docs/methodology.md`](docs/methodology.md).
 
 - GARCH(1,1) with Student-t errors is refitted daily on a rolling 500-day window.
 - It is compared with EWMA (λ = 0.94), 21-day historical volatility and 500-day historical simulation.
-- The out-of-sample period is 979 days, 2021-01-12 to 2024-12-30.
+- The out-of-sample period starts on 2021-01-12. It covers 979 days to 2024-12-30 in the published research, and 1,467 days to 2026-12-18 in the current dashboard.
 - One-day VaR is computed at 99% and 95%. A breach is a return below −VaR.
 
 **Backtests.**
@@ -110,6 +113,7 @@ Details and formulas are in [`docs/methodology.md`](docs/methodology.md).
 - Kupiec proportion-of-failures and Christoffersen independence, at 5% significance. A model passes when both pass, as in the original.
 - Conditional coverage is shown for reference.
 - Forecast accuracy uses QLIKE and MSE, with Diebold-Mariano tests.
+- **Any date range.** On the Margin Risk Monitor, picking a range recomputes the three tests in the browser for just that range. The inputs are the published daily VaR and breach dates; the models are not re-run. The TypeScript port matches the Python tests to 1e-9 in 224 golden cases. It also reproduces every published full-period backtest. Ranges under 250 days come with a low-power warning.
 
 **Margin proxy (illustrative).** The proxy is 99% VaR × √2, for an assumed two-day margin period of risk. It is **not** CCP initial margin. Procyclicality is measured by:
 
@@ -131,7 +135,9 @@ Details and formulas are in [`docs/methodology.md`](docs/methodology.md).
 - maximum drawdown
 - MA50/MA200 ratio
 
-The features are min-max scaled to [1, 10], then clustered with K-means (k = 4, `random_state=42`). The window named "2024" contains 2023 data, as in the original code.
+The features are min-max scaled to [1, 10], then clustered with K-means (k = 4, `random_state=42`). The window named "2024" contains 2023 data, as in the original code. The original covers windows 2020 to 2024. The dashboard adds 2025 (2024 data), 2026 (2025 data) and 2027 (2026 data to date, flagged year to date). Windows 2020 to 2024 are unchanged; this is tested.
+
+**Corporate actions.** Yahoo does not adjust the Tata Motors successor series (TMPV.NS) for the October 2025 demerger: it falls 40% on 2025-10-14. Tata Motors is therefore excluded from windows 2026 and 2027, with the reason shown on the page. No adjustment factor is invented.
 
 The following are new to this project:
 
@@ -155,11 +161,11 @@ The following are new to this project:
 
 ## Example committee note
 
-The current note ([PDF](docs/risk_committee_note.pdf)) makes three observations, all generated from the data:
+The current note ([PDF](docs/risk_committee_note.pdf)), with prices to 2026-12-18, makes three observations, all generated from the data:
 
-1. **Coverage.** EWMA-normal 99% VaR was rejected by the Kupiec test for 3 of 4 instruments. Its average breach rate was 1.97% against 1.00% expected. GARCH-t passed both tests for 4 of 4 (1.28%).
-2. **Procyclicality.** The GARCH-t margin proxy for Asian Paints rose 239% over five trading days (to 2021-05-17). Peak-to-trough ratios ran from 2.7× to 5.8× for GARCH-t, against 1.5× to 3.0× for 500-day historical simulation.
-3. **Peer migration.** In the 2024 window (2023 data), ADANIENT.NS moved from Tier 2 to Tier 4. Its volatility rose from 37% to 76% and its maximum drawdown was −69%. Eleven stocks met at least one watchlist rule.
+1. **Coverage.** EWMA-normal 99% VaR was rejected by the Kupiec test for 4 of 4 instruments. Its average breach rate was 1.93% against 1.00% expected. GARCH-t passed both tests for 4 of 4 (1.26%).
+2. **Procyclicality.** The GARCH-t margin proxy for Asian Paints rose 239% over five trading days (to 2021-05-17), with 110 days above the 25% 5-day threshold. Peak-to-trough ratios ran from 3.2× to 5.8× for GARCH-t, against 1.6× to 3.0× for 500-day historical simulation.
+3. **Peer migration.** In window 2027 (2026 data to date), four stocks moved into Tier 4: HDFCLIFE, UPL, MARUTI and BPCL. 26 stocks met at least one watchlist rule.
 
 ## Install
 
@@ -191,7 +197,24 @@ bash backend/scripts/fetch_sources.sh
 python backend/tests/reproduce.py
 ```
 
-The first command clones the originals, read-only, into `../_sources`; set `CHRI_SOURCES_DIR` to change the location. The second runs in about 40 s and exits non-zero if any result fails. The frozen Yahoo snapshot is in `backend/data/`. To download a fresh one, run `python backend/scripts/fetch_data.py`; vendor revisions can then change results slightly.
+The first command clones the originals, read-only, into `../_sources`; set `CHRI_SOURCES_DIR` to change the location. The second runs in about 40 s and exits non-zero if any result fails. The reproduction always uses the frozen reference snapshot in `backend/data/`, which the refresh below never touches.
+
+## Refresh the data
+
+To extend the dashboard to the latest trading day:
+
+```bash
+bash backend/scripts/refresh.sh
+```
+
+The script:
+
+1. downloads the current snapshot into `backend/data/current/`, leaving the frozen reference snapshot alone
+2. rebuilds the dashboard JSON and the committee note
+3. regenerates the golden values for the browser backtests
+4. runs the backend tests
+
+Pass `--end YYYY-MM-DD` to stop at an earlier date. Then run the frontend tests, commit and push: the Pages workflow redeploys automatically. Before committing, check the jump screen for new unadjusted corporate actions (any |daily return| above 20%). If you find one, add it to `CORPORATE_ACTION_BREAKS` in `backend/risk_engine/data/snapshot.py`.
 
 ## Build the data, the note and the dashboard
 
@@ -203,7 +226,7 @@ cd backend && python -m risk_engine.build && python -m risk_engine.reporting.gen
 cd frontend && npm run build
 ```
 
-The backend command writes `frontend/public/data/risk_dashboard.json`, `docs/risk_committee_note.pdf` and a copy of the note in `frontend/public/`. The frontend build writes `frontend/dist`; preview it with `npm run preview`.
+The build uses the current snapshot when it exists; `--vintage reference` builds from the frozen one. The backend command writes `frontend/public/data/risk_dashboard.json`, `docs/risk_committee_note.pdf` and a copy of the note in `frontend/public/`. The frontend build writes `frontend/dist`; preview it with `npm run preview`.
 
 ## Test
 
@@ -215,7 +238,7 @@ cd backend && python -m pytest -q
 cd frontend && npm run typecheck && npm test
 ```
 
-**Backend (42 tests).** They cover:
+**Backend (49 tests).** They cover:
 
 - the reproduction run, including the original code at the pinned commits
 - equivalence of the refactored package with the original outputs
@@ -224,13 +247,15 @@ cd frontend && npm run typecheck && npm test
 - JSON schema validation, null handling and traceability
 - the committee rules
 - the one-page PDF
+- the current snapshot: it matches the reference where they overlap, windows 2020–2024 are unchanged, and the corporate-action exclusions are applied
 
-**Frontend (24 tests).** They cover:
+**Frontend (253 tests).** They cover:
 
 - JSON loading and schema-version guard
 - error and empty states
 - instrument, date-range and VaR-level filtering
 - chart option builders and SVG rendering
+- range backtests against 224 Python golden cases, and against every published backtest
 - page navigation
 
 ## Deploy
@@ -242,14 +267,18 @@ To host the dashboard under another path, set `VITE_BASE` at build time, for exa
 ## Limitations
 
 - **The margin proxy is illustrative.** It has no liquidity, concentration or stress add-ons, no portfolio offsets and no anti-procyclicality tools. It is not a CCP initial-margin model and makes no regulatory claim.
-- **Coverage is narrow.** Module A covers four large-cap stocks over 2021–2024, and results may not generalise.
+- **Coverage is narrow.** Module A covers four large-cap stocks over 2021–2026, and results may not generalise.
+- **Beyond the published research.** Results after 2024 (and peer windows 2025–2027) extend the original method and have no published counterpart. The peer universe is the original fixed 50-stock list, not today's NIFTY 50.
+- **Year-to-date window.** Window 2027 covers part of a year and is not directly comparable with full-year windows.
+- **Short-range backtests.** Over a few months the tests have little power; the dashboard warns below 250 days.
+- **GARCH refit sensitivity.** Re-downloaded prices that differ by less than 1e-6 moved the TCS GARCH forecast on 4 of 979 days (by up to 5.7%). No breach changed.
 - **COVID-19 window.** It predates the out-of-sample period, so out-of-sample VaR, breaches and margin are unavailable there.
 - **Christoffersen test.** The pass rule uses the independence test with 1 degree of freedom, as in the original research. Conditional coverage is reported separately.
 - **EWMA warm-up.** EWMA values before the out-of-sample start are seeded from the first 500 returns, so they contain look-ahead. They are shown for context only and never backtested.
 - **K-means reference data.** The reference uses dividend-adjusted prices and a substitute ticker for Tata Motors (owner decision A). The published 3.07 reproduces as 3.0628.
 - **K-means windows are independent.** Cluster ids are arbitrary, tiers are relative within a window, and display alignment is cosmetic.
 - **Sector labels.** They are a manually transcribed reference table, not part of the original research.
-- **Price data.** It comes from a single Yahoo Finance snapshot, dated in `backend/data/provenance.json`, and may contain vendor errors.
+- **Price data.** It comes from Yahoo Finance snapshots, dated in `backend/data/provenance.json` and `backend/data/current/provenance.json`. It may contain vendor errors and unadjusted corporate actions; Tata Motors' 2025 demerger is one, and it is handled by exclusion.
 
 ## Attribution
 

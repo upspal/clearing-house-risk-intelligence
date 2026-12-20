@@ -9,11 +9,13 @@ flowchart LR
   Y[(Yahoo Finance<br/>one-off snapshot)] --> D[backend/data/*.csv.gz<br/>+ provenance.json]
   G -. executed by .-> R[tests/reproduce.py]
   K -. executed by .-> R
+  Y2[(Yahoo Finance<br/>current snapshot)] --> DC[backend/data/current]
+  DC --> E
   D --> R
   R --> REF[data/reference/*<br/>original outputs]
   D --> E[risk_engine<br/>garch · ewma · historical · backtesting<br/>diagnostics · stress · clustering]
   REF -. equivalence tests .- E
-  E --> B[risk_engine.build<br/>Pydantic schema v1.0.0]
+  E --> B[risk_engine.build<br/>Pydantic schema v1.1.0]
   B --> J[(frontend/public/data/<br/>risk_dashboard.json)]
   J --> N[reporting.generate_note<br/>Risk Committee Note PDF]
   J --> F[Vite + React + ECharts<br/>static site]
@@ -22,7 +24,8 @@ flowchart LR
 
 ## Principles
 
-- **One direction of flow.** Models run once, offline, in Python. The browser only reads `risk_dashboard.json` and recomputes no model.
+- **One direction of flow.** Models run once, offline, in Python. The browser only reads `risk_dashboard.json` and recomputes no model. The one exception is the backtest *statistics* for a user-selected date range. They are recomputed from the published daily VaR and breaches, and tested against Python.
+- **Two data vintages.** A frozen `reference` snapshot reproduces the published results. A `current` snapshot, refreshed on demand, feeds the dashboard. The tests check that they agree where they overlap.
 - **The originals are oracles, not dependencies at runtime.** Neither source repository has a licence, so no code is copied. `reproduce.py` clones the pinned commits outside the repo and executes the original cells and script against the frozen data (yfinance and Streamlit are stubbed). The refactored modules are then tested against those outputs.
 - **Nulls, never zeros.** Missing values travel as `null` from pandas to JSON (`allow_nan=False`) to the UI, which shows "–" or an empty state.
 - **Deterministic outputs.** The data is frozen, seeds are fixed and versions are pinned. The committee text comes from rules.
@@ -63,10 +66,13 @@ docs/                    methodology, architecture, data dictionary, reports, no
 
 | Step | Command (from `backend/`) | Output |
 |---|---|---|
-| Fetch data (optional, refreshes the snapshot) | `python scripts/fetch_data.py` | `data/*.csv.gz` |
+| Refresh to the latest trading day (all steps below plus tests) | `bash scripts/refresh.sh` | everything below |
+| Fetch the current snapshot | `python scripts/fetch_current.py [--end YYYY-MM-DD]` | `data/current/*` |
+| Re-fetch the frozen reference snapshot (rarely needed) | `python scripts/fetch_data.py` | `data/*.csv.gz` |
 | Fetch the original sources | `bash scripts/fetch_sources.sh` | `_sources/` next to the repository (or `$CHRI_SOURCES_DIR`) |
 | Reproduce the published results | `python tests/reproduce.py` | `data/reference/*`, exit code |
-| Build the dashboard data | `python -m risk_engine.build` | `frontend/public/data/risk_dashboard.json` |
+| Build the dashboard data | `python -m risk_engine.build [--vintage current\|reference]` | `frontend/public/data/risk_dashboard.json` |
+| Golden values for the browser backtests | `python scripts/backtest_golden.py` | `frontend/src/test/golden_backtests.json` |
 | Build the note | `python -m risk_engine.reporting.generate_note` | `docs/risk_committee_note.pdf` and a copy in `frontend/public/` |
 | Test | `pytest` | |
 

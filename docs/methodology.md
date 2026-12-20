@@ -13,10 +13,19 @@ The code-level inventory of those projects is in [`source_inventory.md`](source_
 | Margin Risk Monitor (Module A) | TCS, Infosys, Asian Paints, Bajaj Finance (NSE) | Yahoo Finance closes (`auto_adjust=True`) | 2019-01-01 to 2024-12-31 | Same call as the GARCH notebook |
 | Peer Risk Map (Module B) | 50 NSE large caps, the original `KMeans.py` list | Dividend-adjusted closes (owner decision A) | 2019-01-01 to 2024-01-01 | Same call as `KMeans.py` |
 
-- The data is a one-off snapshot, frozen as gzipped CSVs in `backend/data/`. `provenance.json` records the download time and library version.
+The table above is the **reference** snapshot. There are two snapshots:
+
+| Vintage | Location | Written by | Used for |
+|---|---|---|---|
+| `reference` | `backend/data/` | `scripts/fetch_data.py`, once | The reproduction of the published results and the equivalence tests. It is frozen and never overwritten. |
+| `current` | `backend/data/current/` | `scripts/fetch_current.py`, on each refresh | The dashboard and the committee note. The same download calls, from 2019-01-01 to the latest trading day. |
+
+- `provenance.json` in each folder records the download time and library version.
+- A test checks that the current snapshot matches the reference prices on every overlapping day. At the 2026-12-20 refresh they agree to within 6e-7 relative, which is rounding.
 - Nothing is imputed. Missing prices stay missing.
 - In Module B, each window forward-fills prices for return computation only, exactly as the original does. Any ticker with no data in a window is dropped from that window.
 - Yahoo no longer serves `TATAMOTORS.NS` after the Tata Motors demerger. Its pre-demerger history is restored from `TMPV.NS` and stored under the original ticker. This is part of owner decision A, and the reproduction report shows both variants.
+- **Unadjusted corporate actions.** The |return| > 20% jump screen found that the `TMPV.NS` series falls 40% (log return −51%) on 2025-10-14. That is the demerger of the commercial-vehicle business, which listed separately as `TMCV.NS` on 2025-11-12, and Yahoo does not adjust for it. The loader drops that ticker's prices from that date (`snapshot.CORPORATE_ACTION_BREAKS`), and the peer pipeline excludes it from every window that contains the date. No adjustment factor is estimated. The exclusion is shown in the UI and in the JSON (`peer.windows[].excluded`).
 
 ## 2. Volatility models (Module A)
 
@@ -29,7 +38,9 @@ Returns are `r_t = 100 · ln(P_t / P_{t-1})` (percent). Each forecast for day *t
 | `hist21` | 21-day historical volatility | original | Sample variance of the previous 21 returns. Used for VaR under a normal assumption. |
 | `hs500` | 500-day historical simulation | new | Empirical 1% / 5% quantile of the previous 500 returns. It is a non-parametric benchmark. |
 
-The out-of-sample period is the 979 trading days from 2021-01-12 to 2024-12-30, following the original's rolling design.
+The out-of-sample period starts on the 501st return (2021-01-12) and runs to the last date in the snapshot, following the original's rolling design. In the reference snapshot it is the 979 trading days to 2024-12-30, the period of the published results. In the current snapshot (prices to 2026-12-18) it is 1,467 days. Every day after 2024-12-30 extends the original method to new data and has no published counterpart.
+
+**Numerical sensitivity of the daily refit.** Re-downloaded prices differ from the reference by less than 1e-6. EWMA and historical forecasts on the overlapping days agree to within 1e-4. The daily GARCH maximum-likelihood refit is a numerical optimisation and can settle on a slightly different solution: this happened on 4 of 979 TCS days (by up to 5.7%), and on none for the other stocks. No breach changed for any model, level or stock. `tests/test_current_data.py` bounds this.
 
 - **VaR.** GARCH-t VaR is `−(μ + σ · t_ν⁻¹(1−level) · √((ν−2)/ν))`, using μ, σ and ν from that day's rolling fit. EWMA and Hist21 VaR are zero-mean normal: `−σ · Φ⁻¹(1−level)`. All VaR values are positive loss numbers in percent.
 - **Breach.** Day *t* breaches when `r_t < −VaR_t` (strict).
@@ -43,6 +54,15 @@ The out-of-sample period is the 979 trading days from 2021-01-12 to 2024-12-30, 
 | Christoffersen conditional coverage | both of the above jointly | LR ~ χ²(2) | no (shown for reference) |
 
 A model passes when both the Kupiec and independence p-values are above 0.05. This is the original's rule. The independence test with 1 degree of freedom is the one the original calls "Christoffersen".
+
+### Backtests for a selected date range (new)
+
+The published backtests cover the full out-of-sample period. When the user picks a shorter range on the Margin Risk Monitor, the dashboard recomputes the three tests for that range in the browser (`frontend/src/lib/backtest.ts`):
+
+- **Inputs.** The published daily VaR and breach dates for each model, restricted to days in the range that have both a VaR and a return. The models are not re-run.
+- **Formulas.** The same as `risk_engine/backtesting/tests.py`. χ² tail probabilities use the regularised upper incomplete gamma function.
+- **Verification.** `backend/scripts/backtest_golden.py` runs the Python tests on the same series for 224 cases (every instrument, model and level; seven ranges, from five days to the full period). The frontend tests require the TypeScript results to match them to 1e-9. Over the full period they must also reproduce every published backtest exactly, interpretation text included.
+- **Short ranges.** Below 250 days the UI warns that the tests have little power. A range with no out-of-sample VaR shows an empty state, never zeros.
 
 ## 4. Forecast accuracy
 
@@ -76,6 +96,13 @@ The COVID-19 window predates the out-of-sample period. In that window, out-of-sa
 ## 7. Peer clustering (Module B)
 
 Window "Y" covers prices from (Y−1)-01-01 to Y-01-01, so the window labelled 2024 contains 2023 data. This is the original's convention, and the UI states the data range for every window.
+
+The original covers windows 2020 to 2024, and the reference build uses exactly those. With the current snapshot, windows are added in the same convention until the data runs out (`config.kmeans_windows`). With prices to 2026-12-18:
+
+- window 2025 holds 2024 data and window 2026 holds 2025 data
+- window **2027** holds 2026 data to date, and is flagged `partial` (year to date)
+
+Windows 2020 to 2024 give identical memberships and tiers from either snapshot, and this is tested.
 
 1. Features per stock, computed from daily simple returns:
    - annualised mean return
