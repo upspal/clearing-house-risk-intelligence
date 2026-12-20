@@ -13,7 +13,7 @@ A static risk-monitoring dashboard and a one-page committee note, both modelled 
 
 > This project is an illustrative research prototype using historical equity data. It is not a production clearing-house margin methodology, regulatory model or investment recommendation.
 
-**Live dashboard:** <https://upspal.github.io/clearing-house-risk-intelligence/>. It goes live once GitHub Pages is enabled; see [Deploy](#deploy).
+**Live dashboard:** <https://upspal.github.io/clearing-house-risk-intelligence/>
 **Committee note:** [`docs/risk_committee_note.pdf`](docs/risk_committee_note.pdf)
 
 ## Problem statement
