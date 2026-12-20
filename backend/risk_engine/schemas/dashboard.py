@@ -148,7 +148,7 @@ class MarginMetrics(Strict):
     max_20d_increase: Num
     max_5d_increase_date: str | None
     sharp_increase_days: int | None
-    corr_dmargin_dvol: Num
+    corr_margin5d_prior_return5d: Num
 
 
 class MarginEvent(Strict):

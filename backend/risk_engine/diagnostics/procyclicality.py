@@ -59,11 +59,18 @@ def sharp_increase_events(margin: pd.Series, threshold_5d: float = config.SHARP_
     return pd.DataFrame(rows)
 
 
-def vol_margin_correlation(margin: pd.Series, vol: pd.Series) -> float | None:
-    """Correlation of daily changes in margin proxy and in the volatility forecast."""
-    a, b = margin.diff().align(vol.diff(), join="inner")
-    ok = a.notna() & b.notna()
+def margin_return_correlation(margin: pd.Series, returns_pct: pd.Series, days: int = 5) -> float | None:
+    """Correlation between the ``days``-day relative change in the margin proxy and the cumulative
+    log return over the same information window.
+
+    The proxy dated t uses returns up to t-1, so its change from t-days to t is set against the
+    returns from t-days to t-1. A negative value means the proxy rises after losses, which is
+    procyclical behaviour.
+    """
+    m = margin.dropna()
+    dm = relative_change(m, days)
+    r = returns_pct.rolling(days).sum().shift(1).reindex(dm.index)
+    ok = dm.notna() & r.notna()
     if ok.sum() < 3:
         return None
-    v = np.corrcoef(a[ok], b[ok])[0, 1]
-    return float(v)
+    return float(np.corrcoef(dm[ok], r[ok])[0, 1])

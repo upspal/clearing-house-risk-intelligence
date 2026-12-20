@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-import numpy as np
 import pandas as pd
 
 from . import config
@@ -104,13 +103,11 @@ def run_instrument(name: str, prices: pd.Series, rolling: pd.DataFrame | None = 
         res.accuracy[f"vs_{bench}"] = {"qlike_gain_pct": fc.qlike_gain_pct(losses["garch_t"][1], losses[bench][1]),
                                        "dm_stat": stat, "dm_p": p, "significant_5pct": bool(stat < 0 and p < 0.05)}
 
-    vol_col = {"garch_t": "garch_var", "ewma": "ewma_var", "hist21": "hist_var"}
     for model in MODELS:
         m = pc.margin_proxy(res.var[(model, 0.99)])
         res.margin[model] = m
         met = pc.procyclicality_metrics(m)
-        met["corr_dmargin_dvol"] = (pc.vol_margin_correlation(m, np.sqrt(df[vol_col[model]]))
-                                    if model in vol_col else None)
+        met["corr_margin5d_prior_return5d"] = pc.margin_return_correlation(m, r)
         res.margin_metrics[model] = met
         res.margin_events[model] = pc.sharp_increase_events(m)
     return res
