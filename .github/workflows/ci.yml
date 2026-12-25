@@ -28,6 +28,11 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Fetch the original research repositories (read-only, pinned commits)
         run: bash scripts/fetch_sources.sh
+      - name: Run the original code on this machine (regenerates data/reference)
+        # The equivalence tests compare the refactored package with the original code's
+        # outputs to 1e-9. The daily GARCH refits differ in the last digits across CPUs,
+        # so both sides must be computed on the same runner.
+        run: python tests/reproduce.py
       - run: python -m pytest -q
       - name: Check the committed dashboard JSON validates against the schema
         run: python -c "import json; from risk_engine.schemas.dashboard import RiskDashboard; RiskDashboard.model_validate(json.load(open('../frontend/public/data/risk_dashboard.json'))); print('schema OK')"
